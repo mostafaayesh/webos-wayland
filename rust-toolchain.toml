@@ -1,0 +1,6 @@
+# Single pinned toolchain; see nuvio-rs / nuvio-native history for why 1.100.1.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = ["armv7-unknown-linux-gnueabi"]

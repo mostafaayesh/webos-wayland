@@ -1,0 +1,32 @@
+[package]
+name = "webos-wayland"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+description = "Native LG webOS Wayland client library for Rust: shell windows, EGL/GLES, remote input, OSK and exported windows without SDL."
+repository = "https://github.com/mostafaayesh/webos-wayland"
+readme = "README.md"
+keywords = ["webos", "wayland", "tv", "gles", "egl"]
+categories = ["gui", "api-bindings", "rendering"]
+
+[lib]
+name = "webos_wayland"
+path = "src/lib.rs"
+
+[features]
+default = ["gl"]
+# EGL + GLES context creation over a wl_egl_window (dlopen, no link-time EGL dependency).
+gl = []
+
+[dependencies]
+bitflags = "2"
+wayland-backend = "0.3.17"
+wayland-client = { version = "0.31.15", default-features = false, features = ["system", "dlopen"] }
+wayland-scanner = "0.31.11"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true
+panic = "abort"
