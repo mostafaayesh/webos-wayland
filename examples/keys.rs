@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use webos_wayland::{Connection, KeyState, WindowEvent, WindowOptions};
+use webos_wayland::{Connection, GlContext, KeyState, WindowEvent, WindowOptions};
 
 #[path = "common/compat.rs"]
 mod compat;
@@ -54,6 +54,13 @@ fn run() -> Result<(), String> {
     connection
         .roundtrip()
         .map_err(|err| format!("window roundtrip: {err}"))?;
+
+    // A surface only becomes visible (and takes keyboard focus) once a buffer
+    // is committed, so present one GL frame before listening for keys.
+    let gl = GlContext::new(&connection, &_window, 1920, 1080)
+        .map_err(|err| format!("EGL/GLES: {err}"))?;
+    gl.swap_buffers().map_err(|err| format!("swap: {err}"))?;
+
     println!("keyboard seat: {}", connection.has_keyboard());
 
     let deadline = Instant::now() + Duration::from_secs(seconds);
