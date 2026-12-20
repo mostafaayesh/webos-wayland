@@ -34,9 +34,10 @@ rendering, focus and widgets to callers.
 | Module | Status | Responsibility |
 | --- | --- | --- |
 | `protocols` | implemented | Generated client bindings for vendored webOS XML protocols |
-| `connection` | implemented | Connect to `WAYLAND_DISPLAY`, discover globals, event queue |
+| `connection` | implemented | Connect to `WAYLAND_DISPLAY`, discover globals, event queue, frame callbacks |
+| `output` | implemented | `wl_output` modes (resolution/refresh/current/preferred), scale, name |
 | `window` | implemented | Create webOS shell surface, properties, state, shell events |
-| `gl` | implemented (`gl` feature) | EGL display/config/context and `wl_egl_window`, GL proc lookup |
+| `gl` | implemented (`gl` feature) | EGL display/config/context, `wl_egl_window`, GL proc lookup, EGL strings and surface size |
 | planned: `input` | M2 | `wl_seat` keyboard + webOS remote key mapping |
 | planned: `text_input` | M5 | OSK via `text_model_factory` / `text_model` |
 | planned: `exported_window` | M4 | `wl_webos_foreign` window id/rect for Starfish/ACB |
@@ -59,6 +60,8 @@ rendering, focus and widgets to callers.
 - `Connection::dispatch_pending` flushes outgoing requests, reads available
   socket data non-blocking and dispatches queued callbacks. It is the engine
   behind `poll_event`, which returns the next `WindowEvent` without blocking.
+- `Connection::blocking_dispatch` blocks until any event arrives (frame
+  callback, output or window event) and dispatches it.
 - `Connection::next_event` blocks until a `WindowEvent` arrives.
 - `Connection::roundtrip` blocks until the compositor has processed all requests
   sent so far; call it once after `create_window` so appId/fullscreen properties
@@ -66,6 +69,32 @@ rendering, focus and widgets to callers.
 - `wl_webos_shell_surface` events are translated into `WindowEvent`
   (`StateChanged`, `StateAboutToChange`, `PositionChanged`, `Exposed`,
   `Close`). `wl_shell_surface::ping` is answered with `pong` immediately.
+- `Connection::connect` binds every advertised `wl_output` (up to protocol
+  version 4); its `geometry`, `mode`, `scale`, `name` and `description` events
+  fill `Connection::outputs()`. Dynamic `Global`/`GlobalRemove` registry events
+  are tracked as well.
+- `Connection::request_frame(&window)` issues a `wl_surface.frame` callback and
+  `Connection::take_frames_done()` returns how many callbacks completed since
+  the last call, giving the compositor-paced presentation loop.
+
+## TV facts (observed on webOS 9.2.4, board k24 / OLED65B4PUA)
+
+- The compositor (surface-manager) listens on `/tmp/xdg/wayland-0`; from a root
+  shell use `XDG_RUNTIME_DIR=/tmp/xdg WAYLAND_DISPLAY=wayland-0`.
+- The app-rendered space is the surface-manager `compositorGeometry` config
+  (`/etc/configd/layers/base/com.webos.surfacemanager.json`):
+  `1920x1080+0+0r0s1`. Most boards use 1080p; a few (e60n, o228k, o22n8k,
+  o22n28k) set `3840x2160`. The framebuffer `/sys/class/graphics/fb0` reports
+  `U:1920x1080p-60` and the 4K panel is fed an upscaled frame.
+- `libwayland-client`, `libEGL`, `libwayland-egl` are `dlopen`ed at runtime; the
+  binary only links libc, so the NDK glibc 2.12 needs the `getauxval` fallback in
+  `examples/common/compat.rs` (std references it on Linux).
+- `luna-send` can read/write the compositor geometry at runtime:
+  `luna://com.webos.service.config/getConfigs` /
+  `setConfigs` with `com.webos.surfacemanager.compositorGeometry`.
+- HDR on webOS is driven by the hardware video plane (Starfish/ACB), not the UI
+  compositor; whether the EGL stack offers `EGL_EXT_gl_colorspace_bt2020_pq` is
+  reported by `probe`.
 
 ## EGL/GLES window context
 

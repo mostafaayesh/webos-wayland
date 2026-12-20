@@ -5,14 +5,19 @@ use std::io::ErrorKind;
 
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{registry_queue_init, Global, GlobalList, GlobalListContents};
+use wayland_client::protocol::wl_callback::{self, WlCallback};
 use wayland_client::protocol::wl_compositor::WlCompositor;
+use wayland_client::protocol::wl_output::{self, Mode as ModeFlags, WlOutput};
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_shell::WlShell;
 use wayland_client::protocol::wl_shell_surface::{self, FullscreenMethod, WlShellSurface};
 use wayland_client::protocol::wl_surface::{self, WlSurface};
-use wayland_client::{Connection as WaylandConnection, Dispatch, EventQueue, Proxy, QueueHandle};
+use wayland_client::{
+    Connection as WaylandConnection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum,
+};
 
 use crate::error::Error;
+use crate::output::{OutputInfo, OutputMode};
 use crate::protocols::webos_shell::wl_webos_shell::WlWebosShell;
 use crate::protocols::webos_shell::wl_webos_shell_surface::{self, WlWebosShellSurface};
 use crate::window::{
@@ -29,17 +34,134 @@ struct Bindings {
 struct State {
     bindings: Option<Bindings>,
     events: VecDeque<WindowEvent>,
+    outputs: Vec<OutputInfo>,
+    output_proxies: Vec<(WlOutput, u32)>,
+    frames_done: u32,
+}
+
+impl State {
+    fn bind_output(
+        &mut self,
+        registry: &WlRegistry,
+        name: u32,
+        version: u32,
+        qh: &QueueHandle<State>,
+    ) {
+        if self
+            .outputs
+            .iter()
+            .any(|output| output.registry_name == name)
+        {
+            return;
+        }
+        let version = version.min(4);
+        let output = registry.bind::<WlOutput, u32, State>(name, version, qh, name);
+        self.outputs.push(OutputInfo::new(name));
+        self.output_proxies.push((output, name));
+    }
+
+    fn remove_output(&mut self, name: u32) {
+        self.outputs.retain(|output| output.registry_name != name);
+        if let Some(index) = self
+            .output_proxies
+            .iter()
+            .position(|(_, output_name)| *output_name == name)
+        {
+            let (output, _) = self.output_proxies.swap_remove(index);
+            if output.version() >= 3 {
+                output.release();
+            }
+        }
+    }
 }
 
 impl Dispatch<WlRegistry, GlobalListContents> for State {
     fn event(
-        _state: &mut Self,
-        _proxy: &WlRegistry,
-        _event: wl_registry::Event,
+        state: &mut Self,
+        proxy: &WlRegistry,
+        event: wl_registry::Event,
         _data: &GlobalListContents,
+        _conn: &WaylandConnection,
+        qh: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_registry::Event::Global {
+                name,
+                interface,
+                version,
+            } if interface == "wl_output" => state.bind_output(proxy, name, version, qh),
+            wl_registry::Event::GlobalRemove { name } => state.remove_output(name),
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlOutput, u32> for State {
+    fn event(
+        state: &mut Self,
+        _proxy: &WlOutput,
+        event: wl_output::Event,
+        data: &u32,
         _conn: &WaylandConnection,
         _qh: &QueueHandle<Self>,
     ) {
+        let Some(info) = state
+            .outputs
+            .iter_mut()
+            .find(|output| output.registry_name == *data)
+        else {
+            return;
+        };
+        match event {
+            wl_output::Event::Geometry {
+                physical_width,
+                physical_height,
+                make,
+                model,
+                ..
+            } => {
+                info.physical_width_mm = physical_width;
+                info.physical_height_mm = physical_height;
+                info.make = make;
+                info.model = model;
+            }
+            wl_output::Event::Mode {
+                flags,
+                width,
+                height,
+                refresh,
+            } => {
+                let flags = match flags {
+                    WEnum::Value(flags) => flags,
+                    WEnum::Unknown(raw) => ModeFlags::from_bits_truncate(raw),
+                };
+                info.modes.push(OutputMode {
+                    width,
+                    height,
+                    refresh_mhz: refresh,
+                    current: flags.contains(ModeFlags::Current),
+                    preferred: flags.contains(ModeFlags::Preferred),
+                });
+            }
+            wl_output::Event::Scale { factor } => info.scale = factor,
+            wl_output::Event::Name { name } => info.name = name,
+            wl_output::Event::Description { description } => info.description = description,
+            wl_output::Event::Done => {}
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlCallback, ()> for State {
+    fn event(
+        state: &mut Self,
+        _proxy: &WlCallback,
+        _event: wl_callback::Event,
+        _data: &(),
+        _conn: &WaylandConnection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        state.frames_done = state.frames_done.saturating_add(1);
     }
 }
 
@@ -148,17 +270,34 @@ pub struct Connection {
 
 impl Connection {
     /// Connect to the compositor named by `WAYLAND_DISPLAY` and fetch globals.
+    ///
+    /// Every advertised `wl_output` is bound immediately; call [`Self::roundtrip`]
+    /// (or any dispatch) once to receive their modes in [`Self::outputs`].
     pub fn connect() -> Result<Self, Error> {
         let conn = WaylandConnection::connect_to_env()?;
         let (globals, event_queue) = registry_queue_init::<State>(&conn)?;
         let qh = event_queue.handle();
+        let mut state = State::default();
+        for global in globals.contents().clone_list() {
+            if global.interface == "wl_output" {
+                state.bind_output(globals.registry(), global.name, global.version, &qh);
+            }
+        }
         Ok(Self {
             conn,
             globals,
             event_queue,
             qh,
-            state: State::default(),
+            state,
         })
+    }
+
+    /// Outputs advertised by the compositor with the modes received so far.
+    ///
+    /// Events are applied by [`Self::dispatch_pending`], [`Self::roundtrip`],
+    /// [`Self::poll_event`] and [`Self::next_event`].
+    pub fn outputs(&self) -> &[OutputInfo] {
+        &self.state.outputs
     }
 
     /// A copy of the compositor's advertised globals.
@@ -301,6 +440,30 @@ impl Connection {
                 .blocking_dispatch(&mut self.state)
                 .map_err(Error::Dispatch)?;
         }
+    }
+
+    /// Block until the compositor sends any event (frame callback, output or
+    /// window event) and dispatch it.
+    pub fn blocking_dispatch(&mut self) -> Result<(), Error> {
+        self.event_queue
+            .blocking_dispatch(&mut self.state)
+            .map_err(Error::Dispatch)?;
+        Ok(())
+    }
+
+    /// Ask the compositor to invoke a frame callback after the next
+    /// presentation of `window`.
+    ///
+    /// Completed callbacks are counted by [`Self::take_frames_done`].
+    pub fn request_frame(&mut self, window: &Window) -> Result<(), Error> {
+        window.surface.frame(&self.qh, ());
+        self.conn.flush().map_err(Error::Wayland)?;
+        Ok(())
+    }
+
+    /// Take the number of frame callbacks completed since the last call.
+    pub fn take_frames_done(&mut self) -> u32 {
+        std::mem::take(&mut self.state.frames_done)
     }
 }
 

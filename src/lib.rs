@@ -24,6 +24,7 @@
 
 mod connection;
 mod error;
+mod output;
 pub mod protocols;
 mod window;
 
@@ -34,6 +35,7 @@ pub use connection::Connection;
 pub use error::Error;
 #[cfg(feature = "gl")]
 pub use gl::GlContext;
+pub use output::{OutputInfo, OutputMode};
 pub use window::{
     Rect, Window, WindowEvent, WindowOptions, WindowState, STATE_FULLSCREEN, STATE_MAXIMIZED,
     STATE_MINIMIZED,

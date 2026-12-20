@@ -32,6 +32,11 @@ const EGL_ALPHA_SIZE: i32 = 0x3021;
 const EGL_NONE: i32 = 0x3038;
 const EGL_CONTEXT_CLIENT_VERSION: i32 = 0x3098;
 const EGL_VERSION_1_2: i32 = 2;
+const EGL_VENDOR: i32 = 0x3053;
+const EGL_VERSION: i32 = 0x3054;
+const EGL_EXTENSIONS: i32 = 0x3055;
+const EGL_HEIGHT: i32 = 0x3056;
+const EGL_WIDTH: i32 = 0x3057;
 
 type FnGetDisplay = unsafe extern "C" fn(*mut c_void) -> EglDisplay;
 type FnInitialize = unsafe extern "C" fn(EglDisplay, *mut i32, *mut i32) -> u32;
@@ -50,6 +55,8 @@ type FnGetProcAddress = unsafe extern "C" fn(*const c_char) -> *mut c_void;
 type FnDestroySurface = unsafe extern "C" fn(EglDisplay, EglSurface) -> u32;
 type FnDestroyContext = unsafe extern "C" fn(EglDisplay, EglContext) -> u32;
 type FnTerminate = unsafe extern "C" fn(EglDisplay) -> u32;
+type FnQueryString = unsafe extern "C" fn(EglDisplay, i32) -> *const c_char;
+type FnQuerySurface = unsafe extern "C" fn(EglDisplay, EglSurface, i32, *mut i32) -> u32;
 
 struct SharedLib {
     handle: *mut c_void,
@@ -136,6 +143,8 @@ struct EglLibrary {
     destroy_surface: FnDestroySurface,
     destroy_context: FnDestroyContext,
     terminate: FnTerminate,
+    query_string: FnQueryString,
+    query_surface: FnQuerySurface,
 }
 
 impl EglLibrary {
@@ -158,6 +167,8 @@ impl EglLibrary {
                 destroy_surface: lib.sym("eglDestroySurface")?,
                 destroy_context: lib.sym("eglDestroyContext")?,
                 terminate: lib.sym("eglTerminate")?,
+                query_string: lib.sym("eglQueryString")?,
+                query_surface: lib.sym("eglQuerySurface")?,
                 _lib: lib,
             })
         }
@@ -321,6 +332,59 @@ impl<'a> GlContext<'a> {
             return Err(self.egl.error("eglSwapInterval failed"));
         }
         Ok(())
+    }
+
+    fn query_string(&self, name: i32) -> String {
+        // SAFETY: display is live and `name` is one of the EGL string enums.
+        let pointer = unsafe { (self.egl.query_string)(self.display, name) };
+        if pointer.is_null() {
+            return String::new();
+        }
+        // SAFETY: EGL returns a NUL-terminated string owned by the display.
+        unsafe { CStr::from_ptr(pointer) }
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// The `EGL_VENDOR` string.
+    pub fn vendor(&self) -> String {
+        self.query_string(EGL_VENDOR)
+    }
+
+    /// The `EGL_VERSION` string.
+    pub fn version(&self) -> String {
+        self.query_string(EGL_VERSION)
+    }
+
+    /// Space-separated EGL display extensions (`EGL_EXTENSIONS`).
+    ///
+    /// This is where HDR colorspace support would show up, for example
+    /// `EGL_EXT_gl_colorspace_bt2020_pq`.
+    pub fn extensions(&self) -> String {
+        self.query_string(EGL_EXTENSIONS)
+    }
+
+    /// The pixel size of the EGL window surface (`eglQuerySurface`).
+    ///
+    /// This is the buffer size the compositor will scale, not necessarily the
+    /// compositor's own output size.
+    pub fn surface_size(&self) -> Result<(i32, i32), Error> {
+        let mut width = 0;
+        // SAFETY: display and surface are live; width is a valid out pointer.
+        let ok =
+            unsafe { (self.egl.query_surface)(self.display, self.surface, EGL_WIDTH, &mut width) };
+        if ok == EGL_FALSE {
+            return Err(self.egl.error("eglQuerySurface(EGL_WIDTH) failed"));
+        }
+        let mut height = 0;
+        // SAFETY: display and surface are live; height is a valid out pointer.
+        let ok = unsafe {
+            (self.egl.query_surface)(self.display, self.surface, EGL_HEIGHT, &mut height)
+        };
+        if ok == EGL_FALSE {
+            return Err(self.egl.error("eglQuerySurface(EGL_HEIGHT) failed"));
+        }
+        Ok((width, height))
     }
 
     /// Resolve a GL/GLES entry point through `eglGetProcAddress`.

@@ -21,6 +21,9 @@ use std::time::{Duration, Instant};
 
 use webos_wayland::{Connection, GlContext, WindowEvent, WindowOptions};
 
+#[path = "common/compat.rs"]
+mod compat;
+
 type GlClearColor = unsafe extern "C" fn(f32, f32, f32, f32);
 type GlClear = unsafe extern "C" fn(u32);
 type GlViewport = unsafe extern "C" fn(i32, i32, i32, i32);
