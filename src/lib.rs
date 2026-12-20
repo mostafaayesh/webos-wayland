@@ -24,6 +24,7 @@
 
 mod connection;
 mod error;
+mod exported_window;
 mod output;
 pub mod protocols;
 mod window;
@@ -33,6 +34,7 @@ pub mod gl;
 
 pub use connection::Connection;
 pub use error::Error;
+pub use exported_window::{ExportedType, ExportedWindow};
 #[cfg(feature = "gl")]
 pub use gl::GlContext;
 pub use output::{OutputInfo, OutputMode};

@@ -2,12 +2,14 @@
 
 use std::collections::VecDeque;
 use std::io::ErrorKind;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{registry_queue_init, Global, GlobalList, GlobalListContents};
 use wayland_client::protocol::wl_callback::{self, WlCallback};
 use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_output::{self, Mode as ModeFlags, WlOutput};
+use wayland_client::protocol::wl_region::WlRegion;
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_shell::WlShell;
 use wayland_client::protocol::wl_shell_surface::{self, FullscreenMethod, WlShellSurface};
@@ -17,7 +19,10 @@ use wayland_client::{
 };
 
 use crate::error::Error;
+use crate::exported_window::{ExportedType, ExportedWindow};
 use crate::output::{OutputInfo, OutputMode};
+use crate::protocols::webos_foreign::wl_webos_exported::{self, WlWebosExported};
+use crate::protocols::webos_foreign::wl_webos_foreign::WlWebosForeign;
 use crate::protocols::webos_shell::wl_webos_shell::WlWebosShell;
 use crate::protocols::webos_shell::wl_webos_shell_surface::{self, WlWebosShellSurface};
 use crate::window::{
@@ -31,8 +36,9 @@ struct Bindings {
 }
 
 #[derive(Default)]
-struct State {
+pub(crate) struct State {
     bindings: Option<Bindings>,
+    webos_foreign: Option<WlWebosForeign>,
     events: VecDeque<WindowEvent>,
     outputs: Vec<OutputInfo>,
     output_proxies: Vec<(WlOutput, u32)>,
@@ -256,6 +262,44 @@ impl Dispatch<WlWebosShellSurface, ()> for State {
     }
 }
 
+impl Dispatch<WlWebosForeign, ()> for State {
+    fn event(
+        _state: &mut Self,
+        _proxy: &WlWebosForeign,
+        _event: <WlWebosForeign as Proxy>::Event,
+        _data: &(),
+        _conn: &WaylandConnection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlWebosExported, Arc<Mutex<Option<String>>>> for State {
+    fn event(
+        _state: &mut Self,
+        _proxy: &WlWebosExported,
+        event: wl_webos_exported::Event,
+        data: &Arc<Mutex<Option<String>>>,
+        _conn: &WaylandConnection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        let wl_webos_exported::Event::WindowIdAssigned { window_id, .. } = event;
+        *data.lock().unwrap_or_else(PoisonError::into_inner) = Some(window_id);
+    }
+}
+
+impl Dispatch<WlRegion, ()> for State {
+    fn event(
+        _state: &mut Self,
+        _proxy: &WlRegion,
+        _event: <WlRegion as Proxy>::Event,
+        _data: &(),
+        _conn: &WaylandConnection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
 /// A connection to the webOS Wayland compositor.
 ///
 /// The connection owns the default event queue. Call [`Connection::next_event`]
@@ -386,6 +430,57 @@ impl Connection {
             shell_surface,
             webos_shell_surface,
             options.fullscreen,
+        ))
+    }
+
+    /// Export `window`'s surface as a hardware video region of `exported_type`.
+    ///
+    /// Requires `wl_webos_foreign`, and a `window` created by this connection.
+    /// The compositor answers with a `window_id_assigned` event, and
+    /// [`ExportedWindow::window_id`] returns `None` until that event is
+    /// dispatched. Dispatch the connection ([`Self::roundtrip`],
+    /// [`Self::poll_event`] or [`Self::blocking_dispatch`]) to receive it.
+    pub fn export_window(
+        &mut self,
+        window: &Window,
+        exported_type: ExportedType,
+    ) -> Result<ExportedWindow, Error> {
+        if self.state.webos_foreign.is_none() {
+            if !self.has_global("wl_webos_foreign") {
+                return Err(Error::MissingGlobal("wl_webos_foreign"));
+            }
+            let foreign = self
+                .globals
+                .bind::<WlWebosForeign, State, ()>(&self.qh, 1..=1, ())
+                .map_err(|source| Error::Bind {
+                    interface: "wl_webos_foreign",
+                    source,
+                })?;
+            self.state.webos_foreign = Some(foreign);
+        }
+        let bindings = self.state.bindings.as_ref().ok_or(Error::InvalidInput(
+            "export_window needs a window created by this connection",
+        ))?;
+        let foreign = self
+            .state
+            .webos_foreign
+            .as_ref()
+            .expect("wl_webos_foreign bound above");
+        let window_id = Arc::new(Mutex::new(None));
+        let exported = foreign.export_element(
+            &window.surface,
+            exported_type.raw(),
+            &self.qh,
+            Arc::clone(&window_id),
+        );
+        let compositor = bindings.compositor.clone();
+        self.flush()?;
+        Ok(ExportedWindow::new(
+            exported,
+            compositor,
+            self.qh.clone(),
+            self.conn.clone(),
+            window_id,
         ))
     }
 
