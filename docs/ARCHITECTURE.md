@@ -118,7 +118,7 @@ rendering, focus and widgets to callers.
   need the screen on.
 - **Remote input on TV (2026-12-20)**: `wl_seat` delivers a keyboard; a mapped
   fullscreen surface (buffer committed) gets keyboard focus, while an unmapped
-  surface (no buffer) never does and luma keeps focus. `wl_keyboard.key`
+  surface (no buffer) never does and the foreground app keeps focus. `wl_keyboard.key`
   carries Linux evdev codes directly (no +8 offset): verified D-pad
   `Up=103, Down=108, Left=105, Right=106` and `OK=28` (`KEY_ENTER`, not
   `KEY_OK=352`). Press/release pairs arrive with the compositor timestamp
@@ -139,10 +139,10 @@ rendering, focus and widgets to callers.
   (median 10.41 ms, p95 12.35 ms, not 8.33/16.67 ms vblank misses) — so
   surface-manager itself is the 4K bottleneck, independent of client surface
   size. The compositor does not upscale 1080p client surfaces: a 1920x1080
-  surface gets a 1920x1080 rectangle in the top-left of the 4K space (luma, the
-  system UI and SDL apps look cut off; luma is the installed launcher here and
-  launching `com.webos.app.home` relaunches it), while a client that attaches a
-  3840x2160 surface (the `probe --width 3840 --height 2160`) gets
+  surface gets a 1920x1080 rectangle in the top-left of the 4K space (existing
+  1080p apps, the system UI and SDL apps look cut off; launching
+  `com.webos.app.home` relaunched the installed 1080p launcher here), while a
+  client that attaches a 3840x2160 surface (the `probe --width 3840 --height 2160`) gets
   `exposed 3840x2160` and covers the output. Revert is the same `setConfigs`
   with `1920x1080+0+0r0s1` plus the service restart. `luna-send` returns nothing
   without a TTY; wrap it in `script -qc '<cmd>' /dev/null` from non-tty SSH.
