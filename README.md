@@ -15,20 +15,22 @@ protocols as a reusable, app-agnostic Rust API:
 - **Display info** — `wl_output` modes (resolution, refresh, current/preferred),
   scale and name, plus frame-callback pacing (`request_frame` /
   `take_frames_done`).
-- Planned in later milestones: remote input (`wl_seat` with webOS key codes),
-  Magic Remote pointer, OSK (`text_model`), exported windows for hardware video
-  (`wl_webos_foreign`), and lifecycle hooks.
+- **Remote input** — `wl_seat` keyboard events decoded into webOS remote keys
+  (`RemoteKey`, evdev codes), drained with `Connection::take_key_events`.
+- Planned in later milestones: Magic Remote pointer, OSK (`text_model`),
+  exported windows for hardware video (`wl_webos_foreign`), and lifecycle hooks.
 
 The crate is app-agnostic; the first consumer is
 [Nuvio](https://github.com/mostafaayesh/nuvio-rs).
 
 ## Status
 
-Milestone M0–M1 (crate scaffolding, vendored protocol bindings, Wayland
-connection, webOS shell window, EGL/GLES context). The `clear` example covers
-M1 and `probe` reports the TV's outputs, EGL/GL extensions and frame pacing;
-their on-TV pixel/probe run is the remaining verification. Input, OSK and
-exported windows are planned follow-ups.
+Milestones M0–M2 (crate scaffolding, vendored protocol bindings, Wayland
+connection, webOS shell window, EGL/GLES context, remote input via `wl_seat`
+keyboard). The `clear` example covers M1 and `probe` reports the TV's outputs,
+EGL/GL extensions and frame pacing; `keys` prints remote key presses for M2.
+Their on-TV runs are the remaining verification. OSK and exported windows are
+planned follow-ups.
 
 CI runs host checks on `ubuntu-latest` and cross-builds the examples for
 `armv7-unknown-linux-gnueabi` with the webOS NDK on `ubuntu-24.04-arm`.
@@ -75,6 +77,14 @@ APPID=com.example.probe ./probe --width 3840 --height 2160 --seconds 5
 HDR colorspace extensions are offered, the real EGL surface size and the
 presentation pacing measured from frame callbacks (`--free-run` measures
 without frame callbacks instead).
+
+`keys` creates a fullscreen window so the seat gives it keyboard focus, then
+prints each remote key press and release (`key=Up raw=103 pressed=true t=1234`)
+for `--seconds` (default 10):
+
+```sh
+APPID=com.example.keys ./keys --seconds 30
+```
 
 ## Protocols and provenance
 

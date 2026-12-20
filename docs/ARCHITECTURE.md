@@ -24,8 +24,10 @@ rendering, focus and widgets to callers.
 - `libwayland-client`, `libEGL` and `libwayland-egl` are loaded with `dlopen`
   at runtime, so the crate has no link-time dependency on their (sometimes
   stub) shared objects and cross-compiles with only the NDK sysroot.
-- WebOS remote keys are delivered as Linux evdev scancodes through `wl_seat`;
-  the Magic Remote pointer uses `starfish_pointer` / `webos-input-manager`.
+- WebOS remote keys are delivered as Linux evdev scancodes through `wl_seat`
+  (`wl_keyboard.key`); they are mapped through `RemoteKey`. The exact codes the
+  LG remote sends are still to be confirmed on the TV (M2). The Magic Remote
+  pointer uses `starfish_pointer` / `webos-input-manager`.
 - Exported windows for hardware video decode/display go through
   `wl_webos_foreign` (get window id) and the webOS media pipeline.
 
@@ -38,7 +40,7 @@ rendering, focus and widgets to callers.
 | `output` | implemented | `wl_output` modes (resolution/refresh/current/preferred), scale, name |
 | `window` | implemented | Create webOS shell surface, properties, state, shell events |
 | `gl` | implemented (`gl` feature) | EGL display/config/context, `wl_egl_window`, GL proc lookup, EGL strings and surface size |
-| planned: `input` | M2 | `wl_seat` keyboard + webOS remote key mapping |
+| `input` | implemented (M2) | `wl_seat` keyboard, webOS remote key map (`RemoteKey`, evdev codes) |
 | planned: `text_input` | M5 | OSK via `text_model_factory` / `text_model` |
 | planned: `exported_window` | M4 | `wl_webos_foreign` window id/rect for Starfish/ACB |
 | planned: `pointer` | M5 | Magic Remote pointer |
@@ -78,6 +80,10 @@ rendering, focus and widgets to callers.
   the last call. A frame request takes effect at the next surface commit, so
   request it before the `eglSwapBuffers` that commits the frame; the callback
   then arrives once that frame has been presented.
+- Remote key presses from `wl_keyboard.key` are queued like frame callbacks and
+  drained with `Connection::take_key_events()` in arrival order. Each `KeyEvent`
+  carries the decoded `RemoteKey`, the raw evdev code, press/release and the
+  compositor timestamp. Events are queued by any dispatch call.
 
 ## TV facts (observed on webOS 9.2.4, board k24 / OLED65B4PUA)
 
