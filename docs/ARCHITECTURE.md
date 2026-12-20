@@ -116,6 +116,17 @@ rendering, focus and widgets to callers.
   the compositor stops presenting: surfaces and EGL work, but frame callbacks
   never arrive (the probe times out with that message). Pacing measurements
   need the screen on.
+- **Remote input on TV (2026-12-20)**: `wl_seat` delivers a keyboard; a mapped
+  fullscreen surface (buffer committed) gets keyboard focus, while an unmapped
+  surface (no buffer) never does and luma keeps focus. `wl_keyboard.key`
+  carries Linux evdev codes directly (no +8 offset): verified D-pad
+  `Up=103, Down=108, Left=105, Right=106` and `OK=28` (`KEY_ENTER`, not
+  `KEY_OK=352`). Press/release pairs arrive with the compositor timestamp
+  (ms). The Home button is handled by the compositor: it minimized the app
+  (`WindowEvent::StateChanged(Minimized)`) without delivering a key event.
+- **Exported window on TV (2026-12-20)**: `wl_webos_foreign.export_element` on
+  a mapped fullscreen surface returned `window_id_assigned` with
+  `_Window_Id_1` (after one committed GL frame and a dispatch).
 - **4K UI unlock (2026-12-20)**: `luna-send` to
   `com.webos.service.config/setConfigs` with
   `{"configs":{"com.webos.surfacemanager.compositorGeometry":"3840x2160+0+0r0s1"}}`
