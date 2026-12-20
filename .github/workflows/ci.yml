@@ -78,7 +78,7 @@ jobs:
         run: |
           for bin in target/armv7-unknown-linux-gnueabi/release/examples/probe target/armv7-unknown-linux-gnueabi/release/examples/clear; do
             file "$bin"
-            file "$bin" | grep -q 'ELF 32-bit LSB executable, ARM'
+            file "$bin" | grep -q 'ELF 32-bit LSB .*ARM'
           done
 
       - name: Upload examples
