@@ -118,12 +118,16 @@ rendering, focus and widgets to callers.
   need the screen on.
 - **Remote input on TV (2026-12-20)**: `wl_seat` delivers a keyboard; a mapped
   fullscreen surface (buffer committed) gets keyboard focus, while an unmapped
-  surface (no buffer) never does and the foreground app keeps focus. `wl_keyboard.key`
-  carries Linux evdev codes directly (no +8 offset): verified D-pad
-  `Up=103, Down=108, Left=105, Right=106` and `OK=28` (`KEY_ENTER`, not
-  `KEY_OK=352`). Press/release pairs arrive with the compositor timestamp
-  (ms). The Home button is handled by the compositor: it minimized the app
-  (`WindowEvent::StateChanged(Minimized)`) without delivering a key event.
+  surface (no buffer) never does and the foreground app keeps focus.
+  `wl_keyboard.key` carries Linux evdev codes directly (no +8 offset): verified
+  D-pad `Up=103, Down=108, Left=105, Right=106`, `OK=28` (`KEY_ENTER`, not
+  `KEY_OK=352`), colored buttons `Red=398, Green=399, Yellow=400, Blue=401`,
+  and digits `1..9=2..10`, `0=11`. Press/release pairs arrive with the
+  compositor timestamp (ms). Some remote buttons arrive as vendor codes outside
+  the standard evdev table (`Unknown(241)`, `Unknown(1198)`, `Unknown(1199)`
+  were observed); the Home button is handled by the compositor and minimized
+  the app (`WindowEvent::StateChanged(Minimized)`) instead of reaching the
+  client as a usable key event.
 - **Exported window on TV (2026-12-20)**: `wl_webos_foreign.export_element` on
   a mapped fullscreen surface returned `window_id_assigned` with
   `_Window_Id_1` (after one committed GL frame and a dispatch).
