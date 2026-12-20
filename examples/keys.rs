@@ -12,6 +12,7 @@
 
 use std::env;
 use std::process::ExitCode;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use webos_wayland::{Connection, KeyState, WindowEvent, WindowOptions};
@@ -59,7 +60,7 @@ fn run() -> Result<(), String> {
     let mut closed = false;
     while !closed && Instant::now() < deadline {
         connection
-            .blocking_dispatch()
+            .dispatch_pending()
             .map_err(|err| format!("dispatch: {err}"))?;
         for event in connection.take_key_events() {
             println!(
@@ -79,6 +80,7 @@ fn run() -> Result<(), String> {
                 other => println!("window event: {other:?}"),
             }
         }
+        thread::sleep(Duration::from_millis(2));
     }
     Ok(())
 }
