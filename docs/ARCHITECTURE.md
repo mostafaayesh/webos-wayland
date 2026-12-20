@@ -107,6 +107,21 @@ rendering, focus and widgets to callers.
   the compositor stops presenting: surfaces and EGL work, but frame callbacks
   never arrive (the probe times out with that message). Pacing measurements
   need the screen on.
+- **4K UI unlock (2026-12-20)**: `luna-send` to
+  `com.webos.service.config/setConfigs` with
+  `{"configs":{"com.webos.surfacemanager.compositorGeometry":"3840x2160+0+0r0s1"}}`
+  followed by restarting `surface-manager-daemon.service` makes
+  `surface-manager.sh` export `WEBOS_COMPOSITOR_GEOMETRY=3840x2160+0+0r0s1`.
+  `wl_output` then lists `1920x1080` (not current) and `3840x2160` (current and
+  preferred); both still report 60 Hz in the mode event. Pacing: 121 fps at
+  1080p geometry, 97 fps (1080p surface) and 91 fps (3840x2160 surface) at 4K
+  geometry. The compositor does not upscale 1080p client surfaces: a 1920x1080
+  surface gets a 1920x1080 rectangle in the top-left of the 4K space (luma, the
+  system UI and SDL apps look cut off), while a client that attaches a
+  3840x2160 surface (the `probe --width 3840 --height 2160`) gets
+  `exposed 3840x2160` and covers the output. Revert is the same `setConfigs`
+  with `1920x1080+0+0r0s1` plus the service restart. `luna-send` returns nothing
+  without a TTY; wrap it in `script -qc '<cmd>' /dev/null` from non-tty SSH.
 
 ## EGL/GLES window context
 

@@ -130,13 +130,25 @@ fn report_pacing(label: &str, intervals: &[f64], presented: u32) {
         println!("  {label}: {presented} presents (no interval samples)");
         return;
     }
-    let sum: f64 = intervals.iter().sum();
-    let average = sum / intervals.len() as f64;
-    let min = intervals.iter().copied().reduce(f64::min).unwrap_or(0.0);
-    let max = intervals.iter().copied().reduce(f64::max).unwrap_or(0.0);
+    let mut sorted = intervals.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let average = sorted.iter().sum::<f64>() / sorted.len() as f64;
+    let min = sorted[0];
+    let max = sorted[sorted.len() - 1];
+    let median = sorted[sorted.len() / 2];
+    let p95 = sorted[(sorted.len() * 95 / 100).min(sorted.len() - 1)];
+    let under_ten = sorted.iter().filter(|ms| **ms < 10.0).count();
+    let ten_to_twenty = sorted
+        .iter()
+        .filter(|ms| **ms >= 10.0 && **ms < 20.0)
+        .count();
+    let over_twenty = sorted.len() - under_ten - ten_to_twenty;
     println!(
-        "  {label}: {presented} presents, interval avg {average:.2} ms (min {min:.2}, max {max:.2}) -> {:.2} fps",
+        "  {label}: {presented} presents, interval avg {average:.2} ms (min {min:.2}, median {median:.2}, p95 {p95:.2}, max {max:.2}) -> {:.2} fps",
         1000.0 / average
+    );
+    println!(
+        "    interval buckets: <10ms {under_ten}, 10-20ms {ten_to_twenty}, >=20ms {over_twenty}"
     );
 }
 
