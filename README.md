@@ -15,20 +15,23 @@ protocols as a reusable, app-agnostic Rust API:
 - **Display info** — `wl_output` modes (resolution, refresh, current/preferred),
   scale and name, plus frame-callback pacing (`request_frame` /
   `take_frames_done`).
+- **Exported windows** — `wl_webos_foreign` export of a window surface; the
+  compositor's window id is what Starfish's `vp_create_window` consumes for
+  hardware video.
 - Planned in later milestones: remote input (`wl_seat` with webOS key codes),
-  Magic Remote pointer, OSK (`text_model`), exported windows for hardware video
-  (`wl_webos_foreign`), and lifecycle hooks.
+  Magic Remote pointer, OSK (`text_model`), and lifecycle hooks.
 
 The crate is app-agnostic; the first consumer is
 [Nuvio](https://github.com/mostafaayesh/nuvio-rs).
 
 ## Status
 
-Milestone M0–M1 (crate scaffolding, vendored protocol bindings, Wayland
-connection, webOS shell window, EGL/GLES context). The `clear` example covers
-M1 and `probe` reports the TV's outputs, EGL/GL extensions and frame pacing;
-their on-TV pixel/probe run is the remaining verification. Input, OSK and
-exported windows are planned follow-ups.
+Milestones M0–M1 (crate scaffolding, vendored protocol bindings, Wayland
+connection, webOS shell window, EGL/GLES context) and M4 (exported window id
+via `wl_webos_foreign`). The `clear` example covers M1, `probe` reports the
+TV's outputs, EGL/GL extensions and frame pacing, and `exported` requests a
+video-object window id; their on-TV runs are the remaining verification. Input
+and OSK are planned follow-ups.
 
 CI runs host checks on `ubuntu-latest` and cross-builds the examples for
 `armv7-unknown-linux-gnueabi` with the webOS NDK on `ubuntu-24.04-arm`.
@@ -69,7 +72,11 @@ On a TV:
 APPID=com.example.clear ./clear
 APPID=com.example.probe ./probe --seconds 5
 APPID=com.example.probe ./probe --width 3840 --height 2160 --seconds 5
+APPID=com.example.exported ./exported --seconds 5
 ```
+
+`exported` creates a fullscreen window, exports it as a video object with
+`wl_webos_foreign` and prints the window id assigned by the compositor.
 
 `probe` prints the compositor's `wl_output` modes, the EGL/GL strings, whether
 HDR colorspace extensions are offered, the real EGL surface size and the

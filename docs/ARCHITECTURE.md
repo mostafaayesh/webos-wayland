@@ -27,7 +27,10 @@ rendering, focus and widgets to callers.
 - WebOS remote keys are delivered as Linux evdev scancodes through `wl_seat`;
   the Magic Remote pointer uses `starfish_pointer` / `webos-input-manager`.
 - Exported windows for hardware video decode/display go through
-  `wl_webos_foreign` (get window id) and the webOS media pipeline.
+  `wl_webos_foreign`: `export_element` on the app surface returns a
+  `wl_webos_exported` whose `window_id_assigned` event carries the window id that
+  Starfish's `vp_create_window` consumes. The id arrives only after the app has
+  committed a buffer, and only once the connection is dispatched.
 
 ## Module layout
 
@@ -40,7 +43,7 @@ rendering, focus and widgets to callers.
 | `gl` | implemented (`gl` feature) | EGL display/config/context, `wl_egl_window`, GL proc lookup, EGL strings and surface size |
 | planned: `input` | M2 | `wl_seat` keyboard + webOS remote key mapping |
 | planned: `text_input` | M5 | OSK via `text_model_factory` / `text_model` |
-| planned: `exported_window` | M4 | `wl_webos_foreign` window id/rect for Starfish/ACB |
+| `exported_window` | implemented | `wl_webos_foreign` export of a window surface; window id from `window_id_assigned` for Starfish/ACB |
 | planned: `pointer` | M5 | Magic Remote pointer |
 | planned: `lifecycle` | M6 | suspend/resume and relaunch payload helpers |
 
