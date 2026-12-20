@@ -27,6 +27,7 @@ mod error;
 mod exported_window;
 mod input;
 mod output;
+mod pointer;
 pub mod protocols;
 mod window;
 
@@ -40,6 +41,7 @@ pub use exported_window::{ExportedType, ExportedWindow};
 pub use gl::GlContext;
 pub use input::{KeyEvent, KeyState, RemoteKey};
 pub use output::{OutputInfo, OutputMode};
+pub use pointer::{PointerAxis, PointerButtonState, PointerEvent};
 pub use window::{
     Rect, Window, WindowEvent, WindowOptions, WindowState, STATE_FULLSCREEN, STATE_MAXIMIZED,
     STATE_MINIMIZED,
