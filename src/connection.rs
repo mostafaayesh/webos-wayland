@@ -24,10 +24,12 @@ use crate::error::Error;
 use crate::exported_window::{ExportedType, ExportedWindow};
 use crate::input::{KeyEvent, KeyState, RemoteKey};
 use crate::output::{OutputInfo, OutputMode};
+use crate::protocols::text::text_model_factory::TextModelFactory;
 use crate::protocols::webos_foreign::wl_webos_exported::{self, WlWebosExported};
 use crate::protocols::webos_foreign::wl_webos_foreign::WlWebosForeign;
 use crate::protocols::webos_shell::wl_webos_shell::WlWebosShell;
 use crate::protocols::webos_shell::wl_webos_shell_surface::{self, WlWebosShellSurface};
+use crate::text_input::{TextEvent, TextInput};
 use crate::window::{
     decode_exposed_rectangles, Window, WindowEvent, WindowOptions, WindowState, STATE_FULLSCREEN,
 };
@@ -42,12 +44,14 @@ struct Bindings {
 pub(crate) struct State {
     bindings: Option<Bindings>,
     webos_foreign: Option<WlWebosForeign>,
+    text_model_factory: Option<TextModelFactory>,
     events: VecDeque<WindowEvent>,
     outputs: Vec<OutputInfo>,
     output_proxies: Vec<(WlOutput, u32)>,
     seats: Vec<(WlSeat, u32)>,
     keyboards: Vec<(WlKeyboard, u32)>,
     keys: Vec<KeyEvent>,
+    pub(crate) text_events: Vec<TextEvent>,
     frames_done: u32,
 }
 
@@ -600,6 +604,46 @@ impl Connection {
         ))
     }
 
+    /// Create a text model for `window`'s surface (on-screen keyboard input).
+    ///
+    /// Requires `text_model_factory` and a `wl_seat`. The input panel only
+    /// shows after [`TextInput::activate`] and [`TextInput::show`]. Text events
+    /// from the compositor are drained with [`Self::take_text_events`].
+    pub fn create_text_input(&mut self, window: &Window) -> Result<TextInput, Error> {
+        if self.state.text_model_factory.is_none() {
+            if !self.has_global("text_model_factory") {
+                return Err(Error::MissingGlobal("text_model_factory"));
+            }
+            let factory = self
+                .globals
+                .bind::<TextModelFactory, State, ()>(&self.qh, 1..=1, ())
+                .map_err(|source| Error::Bind {
+                    interface: "text_model_factory",
+                    source,
+                })?;
+            self.state.text_model_factory = Some(factory);
+        }
+        let seat = self
+            .state
+            .seats
+            .first()
+            .map(|(seat, _)| seat.clone())
+            .ok_or(Error::MissingGlobal("wl_seat"))?;
+        let factory = self
+            .state
+            .text_model_factory
+            .as_ref()
+            .expect("text_model_factory bound above");
+        let model = factory.create_text_model(&self.qh, ());
+        self.flush()?;
+        Ok(TextInput::new(
+            model,
+            seat,
+            window.surface.clone(),
+            self.conn.clone(),
+        ))
+    }
+
     /// Clone the underlying Wayland connection (used by the EGL module).
     #[cfg(feature = "gl")]
     pub(crate) fn backend_connection(&self) -> WaylandConnection {
@@ -689,6 +733,15 @@ impl Connection {
     /// [`Self::roundtrip`]). Each key code is decoded with [`RemoteKey::from_evdev`].
     pub fn take_key_events(&mut self) -> Vec<KeyEvent> {
         std::mem::take(&mut self.state.keys)
+    }
+
+    /// Take the text-model events received since the last call, in arrival order.
+    ///
+    /// Commit, pre-edit, input-panel and key events are queued by the dispatch
+    /// calls ([`Self::dispatch_pending`], [`Self::poll_event`],
+    /// [`Self::next_event`], [`Self::blocking_dispatch`], [`Self::roundtrip`]).
+    pub fn take_text_events(&mut self) -> Vec<TextEvent> {
+        std::mem::take(&mut self.state.text_events)
     }
 }
 

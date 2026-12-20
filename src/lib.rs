@@ -28,6 +28,7 @@ mod exported_window;
 mod input;
 mod output;
 pub mod protocols;
+mod text_input;
 mod window;
 
 #[cfg(feature = "gl")]
@@ -40,6 +41,7 @@ pub use exported_window::{ExportedType, ExportedWindow};
 pub use gl::GlContext;
 pub use input::{KeyEvent, KeyState, RemoteKey};
 pub use output::{OutputInfo, OutputMode};
+pub use text_input::{InputPanelState, TextEvent, TextInput};
 pub use window::{
     Rect, Window, WindowEvent, WindowOptions, WindowState, STATE_FULLSCREEN, STATE_MAXIMIZED,
     STATE_MINIMIZED,
