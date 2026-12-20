@@ -44,7 +44,7 @@ rendering, focus and widgets to callers.
 | `window` | implemented | Create webOS shell surface, properties, state, shell events |
 | `gl` | implemented (`gl` feature) | EGL display/config/context, `wl_egl_window`, GL proc lookup, EGL strings and surface size |
 | `input` | implemented (M2) | `wl_seat` keyboard, webOS remote key map (`RemoteKey`, evdev codes) |
-| planned: `text_input` | M5 | OSK via `text_model_factory` / `text_model` |
+| `text_input` | implemented (M5) | OSK via `text_model_factory` / `text_model`: input panel show/hide, commit/preedit text, keysym events |
 | `exported_window` | implemented | `wl_webos_foreign` export of a window surface; window id from `window_id_assigned` for Starfish/ACB |
 | planned: `pointer` | M5 | Magic Remote pointer |
 | planned: `lifecycle` | M6 | suspend/resume and relaunch payload helpers |
@@ -87,6 +87,12 @@ rendering, focus and widgets to callers.
   drained with `Connection::take_key_events()` in arrival order. Each `KeyEvent`
   carries the decoded `RemoteKey`, the raw evdev code, press/release and the
   compositor timestamp. Events are queued by any dispatch call.
+- `Connection::create_text_input(&window)` binds `text_model_factory` and creates
+  a `text_model` for the window's surface, using the first advertised `wl_seat`.
+  `TextInput::show` / `hide` request the input panel, and `activate` /
+  `deactivate` set focus. `TextInput::set_surrounding_text` sends the text around
+  the cursor and commits it. Commit, pre-edit, panel-state and keysym events are
+  drained with `Connection::take_text_events()`; any dispatch call queues them.
 
 ## TV facts (observed on webOS 9.2.4, board k24 / OLED65B4PUA)
 
@@ -128,6 +134,11 @@ rendering, focus and widgets to callers.
   were observed); the Home button is handled by the compositor and minimized
   the app (`WindowEvent::StateChanged(Minimized)`) instead of reaching the
   client as a usable key event.
+- **OSK on TV (M5)**: not yet verified. The `text_model` request and event
+  semantics are taken from `protocols/text.xml` alone. Still to confirm on the
+  TV: that `show_input_panel` displays the panel, that `input_panel_state`
+  reports 0/1, and whether `commit_string` and `keysym` events arrive for
+  remote-driven OSK input.
 - **Exported window on TV (2026-12-20)**: `wl_webos_foreign.export_element` on
   a mapped fullscreen surface returned `window_id_assigned` with
   `_Window_Id_1` (after one committed GL frame and a dispatch).

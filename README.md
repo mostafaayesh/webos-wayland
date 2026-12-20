@@ -20,8 +20,10 @@ protocols as a reusable, app-agnostic Rust API:
   hardware video.
 - **Remote input** — `wl_seat` keyboard events decoded into webOS remote keys
   (`RemoteKey`, evdev codes), drained with `Connection::take_key_events`.
-- Planned in later milestones: Magic Remote pointer, OSK (`text_model`), and
-  lifecycle hooks.
+- **On-screen keyboard** — `text_model` input panel show/hide, focus, commit and
+  pre-edit text, and keysym events (`Connection::create_text_input`,
+  `Connection::take_text_events`).
+- Planned in later milestones: Magic Remote pointer and lifecycle hooks.
 
 The crate is app-agnostic; the first consumer is
 [Nuvio](https://github.com/mostafaayesh/nuvio-rs).
@@ -33,8 +35,9 @@ connection, webOS shell window, EGL/GLES context, remote input via `wl_seat`
 keyboard) and M4 (exported window id via `wl_webos_foreign`). The `clear`
 example covers M1, `probe` reports the TV's outputs, EGL/GL extensions and
 frame pacing, `keys` prints remote key presses, and `exported` requests a
-video-object window id; their on-TV runs are the remaining verification. OSK
-and pointer are planned follow-ups.
+video-object window id; `osk` shows the on-screen keyboard and prints the text
+it produces. Their on-TV runs are the remaining verification. The Magic Remote
+pointer is a planned follow-up.
 
 CI runs host checks on `ubuntu-latest` and cross-builds the examples for
 `armv7-unknown-linux-gnueabi` with the webOS NDK on `ubuntu-24.04-arm`.
@@ -76,6 +79,7 @@ APPID=com.example.clear ./clear
 APPID=com.example.probe ./probe --seconds 5
 APPID=com.example.probe ./probe --width 3840 --height 2160 --seconds 5
 APPID=com.example.exported ./exported --seconds 5
+APPID=com.example.osk ./osk --seconds 30
 ```
 
 `exported` creates a fullscreen window, exports it as a video object with
@@ -92,6 +96,15 @@ for `--seconds` (default 10):
 
 ```sh
 APPID=com.example.keys ./keys --seconds 30
+```
+
+`osk` creates a fullscreen window, shows the on-screen keyboard for `--seconds`
+(default 15), prints the commit, pre-edit and panel-state events it receives,
+and hides the keyboard at the end. Remote key presses are printed too, so OK on
+the keyboard can be checked:
+
+```sh
+APPID=com.example.osk ./osk --seconds 30
 ```
 
 ## Protocols and provenance
