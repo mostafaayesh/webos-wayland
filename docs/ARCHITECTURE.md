@@ -114,10 +114,14 @@ rendering, focus and widgets to callers.
   `surface-manager.sh` export `WEBOS_COMPOSITOR_GEOMETRY=3840x2160+0+0r0s1`.
   `wl_output` then lists `1920x1080` (not current) and `3840x2160` (current and
   preferred); both still report 60 Hz in the mode event. Pacing: 121 fps at
-  1080p geometry, 97 fps (1080p surface) and 91 fps (3840x2160 surface) at 4K
-  geometry. The compositor does not upscale 1080p client surfaces: a 1920x1080
+  1080p geometry; at 4K geometry 97.8 fps with a 1080p client surface and
+  91.9 fps with a 3840x2160 surface, with a steady interval distribution
+  (median 10.41 ms, p95 12.35 ms, not 8.33/16.67 ms vblank misses) — so
+  surface-manager itself is the 4K bottleneck, independent of client surface
+  size. The compositor does not upscale 1080p client surfaces: a 1920x1080
   surface gets a 1920x1080 rectangle in the top-left of the 4K space (luma, the
-  system UI and SDL apps look cut off), while a client that attaches a
+  system UI and SDL apps look cut off; luma is the installed launcher here and
+  launching `com.webos.app.home` relaunches it), while a client that attaches a
   3840x2160 surface (the `probe --width 3840 --height 2160`) gets
   `exposed 3840x2160` and covers the output. Revert is the same `setConfigs`
   with `1920x1080+0+0r0s1` plus the service restart. `luna-send` returns nothing
