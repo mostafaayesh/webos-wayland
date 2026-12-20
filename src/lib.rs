@@ -25,6 +25,7 @@
 mod connection;
 mod error;
 mod exported_window;
+mod input;
 mod output;
 pub mod protocols;
 mod window;
@@ -37,6 +38,7 @@ pub use error::Error;
 pub use exported_window::{ExportedType, ExportedWindow};
 #[cfg(feature = "gl")]
 pub use gl::GlContext;
+pub use input::{KeyEvent, KeyState, RemoteKey};
 pub use output::{OutputInfo, OutputMode};
 pub use window::{
     Rect, Window, WindowEvent, WindowOptions, WindowState, STATE_FULLSCREEN, STATE_MAXIMIZED,

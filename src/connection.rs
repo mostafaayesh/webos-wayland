@@ -8,9 +8,11 @@ use wayland_client::backend::WaylandError;
 use wayland_client::globals::{registry_queue_init, Global, GlobalList, GlobalListContents};
 use wayland_client::protocol::wl_callback::{self, WlCallback};
 use wayland_client::protocol::wl_compositor::WlCompositor;
+use wayland_client::protocol::wl_keyboard::{self, WlKeyboard};
 use wayland_client::protocol::wl_output::{self, Mode as ModeFlags, WlOutput};
 use wayland_client::protocol::wl_region::WlRegion;
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
+use wayland_client::protocol::wl_seat::{self, WlSeat};
 use wayland_client::protocol::wl_shell::WlShell;
 use wayland_client::protocol::wl_shell_surface::{self, FullscreenMethod, WlShellSurface};
 use wayland_client::protocol::wl_surface::{self, WlSurface};
@@ -20,6 +22,7 @@ use wayland_client::{
 
 use crate::error::Error;
 use crate::exported_window::{ExportedType, ExportedWindow};
+use crate::input::{KeyEvent, KeyState, RemoteKey};
 use crate::output::{OutputInfo, OutputMode};
 use crate::protocols::webos_foreign::wl_webos_exported::{self, WlWebosExported};
 use crate::protocols::webos_foreign::wl_webos_foreign::WlWebosForeign;
@@ -42,6 +45,9 @@ pub(crate) struct State {
     events: VecDeque<WindowEvent>,
     outputs: Vec<OutputInfo>,
     output_proxies: Vec<(WlOutput, u32)>,
+    seats: Vec<(WlSeat, u32)>,
+    keyboards: Vec<(WlKeyboard, u32)>,
+    keys: Vec<KeyEvent>,
     frames_done: u32,
 }
 
@@ -79,6 +85,54 @@ impl State {
             }
         }
     }
+
+    fn bind_seat(
+        &mut self,
+        registry: &WlRegistry,
+        name: u32,
+        version: u32,
+        qh: &QueueHandle<State>,
+    ) {
+        if self.seats.iter().any(|(_, seat_name)| *seat_name == name) {
+            return;
+        }
+        let seat = registry.bind::<WlSeat, u32, State>(name, version.min(4), qh, name);
+        self.seats.push((seat, name));
+    }
+
+    fn remove_seat(&mut self, name: u32) {
+        self.seats.retain(|(_, seat_name)| *seat_name != name);
+        self.drop_keyboard(name);
+    }
+
+    fn update_keyboard(
+        &mut self,
+        seat: &WlSeat,
+        name: u32,
+        has_keyboard: bool,
+        qh: &QueueHandle<State>,
+    ) {
+        let attached = self.keyboards.iter().any(|(_, kb_name)| *kb_name == name);
+        if has_keyboard && !attached {
+            let keyboard = seat.get_keyboard(qh, name);
+            self.keyboards.push((keyboard, name));
+        } else if !has_keyboard {
+            self.drop_keyboard(name);
+        }
+    }
+
+    fn drop_keyboard(&mut self, name: u32) {
+        if let Some(index) = self
+            .keyboards
+            .iter()
+            .position(|(_, kb_name)| *kb_name == name)
+        {
+            let (keyboard, _) = self.keyboards.swap_remove(index);
+            if keyboard.version() >= 3 {
+                keyboard.release();
+            }
+        }
+    }
 }
 
 impl Dispatch<WlRegistry, GlobalListContents> for State {
@@ -96,7 +150,15 @@ impl Dispatch<WlRegistry, GlobalListContents> for State {
                 interface,
                 version,
             } if interface == "wl_output" => state.bind_output(proxy, name, version, qh),
-            wl_registry::Event::GlobalRemove { name } => state.remove_output(name),
+            wl_registry::Event::Global {
+                name,
+                interface,
+                version,
+            } if interface == "wl_seat" => state.bind_seat(proxy, name, version, qh),
+            wl_registry::Event::GlobalRemove { name } => {
+                state.remove_output(name);
+                state.remove_seat(name);
+            }
             _ => {}
         }
     }
@@ -154,6 +216,57 @@ impl Dispatch<WlOutput, u32> for State {
             wl_output::Event::Description { description } => info.description = description,
             wl_output::Event::Done => {}
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlSeat, u32> for State {
+    fn event(
+        state: &mut Self,
+        proxy: &WlSeat,
+        event: wl_seat::Event,
+        data: &u32,
+        _conn: &WaylandConnection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_seat::Event::Capabilities { capabilities } = event {
+            let capabilities = match capabilities {
+                WEnum::Value(flags) => flags,
+                WEnum::Unknown(raw) => wl_seat::Capability::from_bits_truncate(raw),
+            };
+            let has_keyboard = capabilities.contains(wl_seat::Capability::Keyboard);
+            state.update_keyboard(proxy, *data, has_keyboard, qh);
+        }
+    }
+}
+
+impl Dispatch<WlKeyboard, u32> for State {
+    fn event(
+        state: &mut Self,
+        _proxy: &WlKeyboard,
+        event: wl_keyboard::Event,
+        _data: &u32,
+        _conn: &WaylandConnection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        if let wl_keyboard::Event::Key {
+            time,
+            key,
+            state: key_state,
+            ..
+        } = event
+        {
+            let key_state = match key_state {
+                WEnum::Value(wl_keyboard::KeyState::Pressed) => KeyState::Pressed,
+                WEnum::Value(wl_keyboard::KeyState::Released) => KeyState::Released,
+                _ => return,
+            };
+            state.keys.push(KeyEvent {
+                key: RemoteKey::from_evdev(key),
+                raw: key,
+                state: key_state,
+                time_ms: time,
+            });
         }
     }
 }
@@ -325,6 +438,9 @@ impl Connection {
         for global in globals.contents().clone_list() {
             if global.interface == "wl_output" {
                 state.bind_output(globals.registry(), global.name, global.version, &qh);
+            }
+            if global.interface == "wl_seat" {
+                state.bind_seat(globals.registry(), global.name, global.version, &qh);
             }
         }
         Ok(Self {
@@ -559,6 +675,20 @@ impl Connection {
     /// Take the number of frame callbacks completed since the last call.
     pub fn take_frames_done(&mut self) -> u32 {
         std::mem::take(&mut self.state.frames_done)
+    }
+
+    /// Whether a seat with the keyboard capability has delivered a `wl_keyboard`.
+    pub fn has_keyboard(&self) -> bool {
+        !self.state.keyboards.is_empty()
+    }
+
+    /// Take the remote key events received since the last call, in arrival order.
+    ///
+    /// Events are queued by the dispatch calls ([`Self::dispatch_pending`],
+    /// [`Self::poll_event`], [`Self::next_event`], [`Self::blocking_dispatch`],
+    /// [`Self::roundtrip`]). Each key code is decoded with [`RemoteKey::from_evdev`].
+    pub fn take_key_events(&mut self) -> Vec<KeyEvent> {
+        std::mem::take(&mut self.state.keys)
     }
 }
 
