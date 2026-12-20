@@ -94,7 +94,9 @@ impl RemoteKey {
             105 => Self::Left,
             106 => Self::Right,
             352 | 28 => Self::Ok,
-            158 => Self::Back,
+            // 412 (0x19C) is what the LG Magic Remote sends once the app claims
+            // `_WEBOS_ACCESS_POLICY_KEYS_BACK` on its shell surface.
+            158 | 412 => Self::Back,
             172 => Self::Home,
             139 => Self::Menu,
             174 => Self::Exit,
@@ -251,6 +253,13 @@ mod tests {
     fn enter_is_an_alias_for_ok() {
         assert_eq!(RemoteKey::from_evdev(28), RemoteKey::Ok);
         assert_eq!(RemoteKey::Ok.as_evdev(), Some(352));
+    }
+
+    #[test]
+    fn access_policy_back_is_an_alias_for_back() {
+        // With `_WEBOS_ACCESS_POLICY_KEYS_BACK=true` the LG remote sends 412 (0x19C).
+        assert_eq!(RemoteKey::from_evdev(412), RemoteKey::Back);
+        assert_eq!(RemoteKey::Back.as_evdev(), Some(158));
     }
 
     #[test]

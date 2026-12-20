@@ -1,4 +1,4 @@
-# Architecture
+﻿# Architecture
 
 ## Goal
 
@@ -54,7 +54,7 @@ rendering, focus and widgets to callers.
 - **M0** Crate scaffold, vendored protocol XMLs, generated bindings, CI.
 - **M1** Connection, shell window (appId/fullscreen/close), EGL + GLES context,
   `clear` example verified on the TV.
-- **M2** Remote input: `wl_seat` keyboard, webOS key map captured on TV.
+- **M2** Remote input: `wl_seat` keyboard, webOS key map captured on TV. With `_WEBOS_ACCESS_POLICY_KEYS_BACK=true` set on the shell surface the LG remote delivers Back as evdev 412 (0x19C), aliased to `RemoteKey::Back`; without it the compositor consumes Back and minimizes/exits the app.
 - **M3** Nuvio integration (SDL removed from TV app graph).
 - **M4** Exported window id for Starfish playback.
 - **M5** OSK + pointer.
@@ -156,7 +156,7 @@ rendering, focus and widgets to callers.
   preferred); both still report 60 Hz in the mode event. Pacing: 121 fps at
   1080p geometry; at 4K geometry 97.8 fps with a 1080p client surface and
   91.9 fps with a 3840x2160 surface, with a steady interval distribution
-  (median 10.41 ms, p95 12.35 ms, not 8.33/16.67 ms vblank misses) — so
+  (median 10.41 ms, p95 12.35 ms, not 8.33/16.67 ms vblank misses) â€” so
   surface-manager itself is the 4K bottleneck, independent of client surface
   size. The compositor does not upscale 1080p client surfaces: a 1920x1080
   surface gets a 1920x1080 rectangle in the top-left of the 4K space (existing
