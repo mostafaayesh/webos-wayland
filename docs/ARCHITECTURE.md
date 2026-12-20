@@ -46,7 +46,7 @@ rendering, focus and widgets to callers.
 | `input` | implemented (M2) | `wl_seat` keyboard, webOS remote key map (`RemoteKey`, evdev codes) |
 | planned: `text_input` | M5 | OSK via `text_model_factory` / `text_model` |
 | `exported_window` | implemented | `wl_webos_foreign` export of a window surface; window id from `window_id_assigned` for Starfish/ACB |
-| planned: `pointer` | M5 | Magic Remote pointer |
+| `pointer` | implemented (M5) | `wl_pointer` events; `wl_webos_input_manager` cursor visibility; `wl_starfish_pointer` standby timer and cursor position |
 | planned: `lifecycle` | M6 | suspend/resume and relaunch payload helpers |
 
 ## Milestones
@@ -128,6 +128,7 @@ rendering, focus and widgets to callers.
   were observed); the Home button is handled by the compositor and minimized
   the app (`WindowEvent::StateChanged(Minimized)`) instead of reaching the
   client as a usable key event.
+- **Magic Remote pointer (M5)**: `wl_pointer` and the webOS pointer globals are implemented, but pointer verification on TV is pending.
 - **Exported window on TV (2026-12-20)**: `wl_webos_foreign.export_element` on
   a mapped fullscreen surface returned `window_id_assigned` with
   `_Window_Id_1` (after one committed GL frame and a dispatch).
