@@ -75,7 +75,9 @@ rendering, focus and widgets to callers.
   are tracked as well.
 - `Connection::request_frame(&window)` issues a `wl_surface.frame` callback and
   `Connection::take_frames_done()` returns how many callbacks completed since
-  the last call, giving the compositor-paced presentation loop.
+  the last call. A frame request takes effect at the next surface commit, so
+  request it before the `eglSwapBuffers` that commits the frame; the callback
+  then arrives once that frame has been presented.
 
 ## TV facts (observed on webOS 9.2.4, board k24 / OLED65B4PUA)
 
@@ -95,6 +97,16 @@ rendering, focus and widgets to callers.
 - HDR on webOS is driven by the hardware video plane (Starfish/ACB), not the UI
   compositor; whether the EGL stack offers `EGL_EXT_gl_colorspace_bt2020_pq` is
   reported by `probe`.
+- First `probe` run on that TV (2026-12-20): `wl_output` reports a single
+  `1920x1080 @ 60 Hz` current/preferred mode; the global was advertised below
+  version 2 (no scale/name/description events). EGL is
+  `1.4 Valhall-"r41p0-01eac0"` (vendor ARM), GLES is `3.2` on `Mali-G57`; the
+  EGL surface is `1920x1080`. `EGL_KHR_gl_colorspace` and
+  `EGL_EXT_image_gl_colorspace` are present, but the BT.2020/PQ/HLG and
+  CTA-861/SMPTE-2086 metadata extensions are not offered. With the TV screen off
+  the compositor stops presenting: surfaces and EGL work, but frame callbacks
+  never arrive (the probe times out with that message). Pacing measurements
+  need the screen on.
 
 ## EGL/GLES window context
 

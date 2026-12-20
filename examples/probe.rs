@@ -16,6 +16,7 @@ use std::env;
 use std::ffi::{c_void, CStr};
 use std::mem;
 use std::process::ExitCode;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use webos_wayland::{Connection, GlContext, WindowEvent, WindowOptions};
@@ -253,33 +254,50 @@ fn run() -> Result<(), String> {
     }
 
     println!("== frame-callback paced ==");
+    // The frame callback is part of the next commit: request it, then draw and
+    // swap (the swap commits the surface) so the compositor arms the callback.
     connection
         .request_frame(&window)
         .map_err(|err| format!("frame request: {err}"))?;
+    draw.frame(&gl, presented)?;
+    presented += 1;
     let mut last_frame: Option<Instant> = None;
+    let mut heartbeat = Instant::now();
+    let mut warned = false;
     let mut closed = false;
     while !closed && Instant::now() < deadline {
         connection
-            .blocking_dispatch()
+            .dispatch_pending()
             .map_err(|err| format!("dispatch: {err}"))?;
         closed = drain_events(&mut connection)?;
         let done = connection.take_frames_done();
         if done == 0 {
+            if !warned && heartbeat.elapsed() >= Duration::from_secs(2) {
+                println!("  no frame callback after 2s (screen off or compositor not presenting)");
+                warned = true;
+            }
+            if heartbeat.elapsed() >= Duration::from_secs(5) {
+                println!("  giving up waiting for frame callbacks");
+                break;
+            }
+            thread::sleep(Duration::from_millis(1));
             continue;
         }
+        heartbeat = Instant::now();
+        warned = false;
         let now = Instant::now();
         if let Some(previous) = last_frame {
             intervals.push(now.duration_since(previous).as_secs_f64() * 1000.0);
         }
         last_frame = Some(now);
-        draw.frame(&gl, presented)?;
-        presented += 1;
-        if Instant::now() >= deadline {
+        if now >= deadline {
             break;
         }
         connection
             .request_frame(&window)
             .map_err(|err| format!("frame request: {err}"))?;
+        draw.frame(&gl, presented)?;
+        presented += 1;
     }
     report_pacing("frame-callback", &intervals, presented);
     Ok(())
