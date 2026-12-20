@@ -46,7 +46,7 @@ rendering, focus and widgets to callers.
 | `input` | implemented (M2) | `wl_seat` keyboard, webOS remote key map (`RemoteKey`, evdev codes) |
 | `text_input` | implemented (M5) | OSK via `text_model_factory` / `text_model`: input panel show/hide, commit/preedit text, keysym events |
 | `exported_window` | implemented | `wl_webos_foreign` export of a window surface; window id from `window_id_assigned` for Starfish/ACB |
-| planned: `pointer` | M5 | Magic Remote pointer |
+| `pointer` | implemented (M5) | `wl_pointer` events; `wl_webos_input_manager` cursor visibility; `wl_starfish_pointer` standby timer and cursor position |
 | planned: `lifecycle` | M6 | suspend/resume and relaunch payload helpers |
 
 ## Milestones
@@ -139,6 +139,11 @@ rendering, focus and widgets to callers.
   TV: that `show_input_panel` displays the panel, that `input_panel_state`
   reports 0/1, and whether `commit_string` and `keysym` events arrive for
   remote-driven OSK input.
+- **Magic Remote pointer (M5)**: `wl_pointer` and the webOS pointer globals are
+  implemented, but pointer verification on TV is pending. Also unconfirmed:
+  whether the cursor needs `wl_webos_seat` (`get_webos_seat`) to take effect,
+  the `set_cursor_position` coordinate space, and whether the TV advertises
+  `wl_webos_input_manager` / `wl_starfish_pointer` and a pointer capability.
 - **Exported window on TV (2026-12-20)**: `wl_webos_foreign.export_element` on
   a mapped fullscreen surface returned `window_id_assigned` with
   `_Window_Id_1` (after one committed GL frame and a dispatch).

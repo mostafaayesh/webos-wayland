@@ -23,7 +23,11 @@ protocols as a reusable, app-agnostic Rust API:
 - **On-screen keyboard** — `text_model` input panel show/hide, focus, commit and
   pre-edit text, and keysym events (`Connection::create_text_input`,
   `Connection::take_text_events`).
-- Planned in later milestones: Magic Remote pointer and lifecycle hooks.
+- **Magic Remote pointer** — `wl_pointer` enter/leave/motion/button/axis events
+  drained with `Connection::take_pointer_events`, plus the webOS cursor controls
+  (`wl_webos_input_manager` cursor visibility, `wl_starfish_pointer` standby
+  timer and cursor position) bound lazily and optional on other hosts.
+- Planned in later milestones: lifecycle hooks.
 
 The crate is app-agnostic; the first consumer is
 [Nuvio](https://github.com/mostafaayesh/nuvio-rs).
@@ -35,9 +39,9 @@ connection, webOS shell window, EGL/GLES context, remote input via `wl_seat`
 keyboard) and M4 (exported window id via `wl_webos_foreign`). The `clear`
 example covers M1, `probe` reports the TV's outputs, EGL/GL extensions and
 frame pacing, `keys` prints remote key presses, and `exported` requests a
-video-object window id; `osk` shows the on-screen keyboard and prints the text
-it produces. Their on-TV runs are the remaining verification. The Magic Remote
-pointer is a planned follow-up.
+video-object window id, `osk` shows the on-screen keyboard and prints the text
+it produces, and `pointer` prints Magic Remote pointer events. Their on-TV runs
+are the remaining verification.
 
 CI runs host checks on `ubuntu-latest` and cross-builds the examples for
 `armv7-unknown-linux-gnueabi` with the webOS NDK on `ubuntu-24.04-arm`.
@@ -105,6 +109,16 @@ the keyboard can be checked:
 
 ```sh
 APPID=com.example.osk ./osk --seconds 30
+```
+
+`pointer` creates a fullscreen window and prints `wl_pointer` enter, leave,
+motion, button and axis events, plus remote key presses, for `--seconds`
+(default 15). It also reports whether `wl_webos_input_manager` and
+`wl_starfish_pointer` are advertised and, if so, requests the cursor
+visibility and the Magic Remote standby timer:
+
+```sh
+APPID=com.example.pointer ./pointer --seconds 30
 ```
 
 ## Protocols and provenance

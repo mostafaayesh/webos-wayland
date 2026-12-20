@@ -72,11 +72,11 @@ jobs:
         run: |
           SDK="$HOME/webos-ndk/arm-webos-linux-gnueabi_sdk-buildroot"
           export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_LINKER="$SDK/bin/arm-webos-linux-gnueabi-gcc"
-          cargo build --release --target armv7-unknown-linux-gnueabi --example probe --example clear --example keys --example exported
+          cargo build --release --target armv7-unknown-linux-gnueabi --example probe --example clear --example keys --example exported --example osk --example pointer
 
       - name: Check the binaries are 32-bit ARM ELF
         run: |
-          for bin in target/armv7-unknown-linux-gnueabi/release/examples/probe target/armv7-unknown-linux-gnueabi/release/examples/clear target/armv7-unknown-linux-gnueabi/release/examples/keys target/armv7-unknown-linux-gnueabi/release/examples/exported; do
+          for bin in target/armv7-unknown-linux-gnueabi/release/examples/probe target/armv7-unknown-linux-gnueabi/release/examples/clear target/armv7-unknown-linux-gnueabi/release/examples/keys target/armv7-unknown-linux-gnueabi/release/examples/exported target/armv7-unknown-linux-gnueabi/release/examples/osk target/armv7-unknown-linux-gnueabi/release/examples/pointer; do
             file "$bin"
             file "$bin" | grep -q 'ELF 32-bit LSB .*ARM'
           done
@@ -90,4 +90,6 @@ jobs:
             target/armv7-unknown-linux-gnueabi/release/examples/clear
             target/armv7-unknown-linux-gnueabi/release/examples/keys
             target/armv7-unknown-linux-gnueabi/release/examples/exported
+            target/armv7-unknown-linux-gnueabi/release/examples/osk
+            target/armv7-unknown-linux-gnueabi/release/examples/pointer
           if-no-files-found: error

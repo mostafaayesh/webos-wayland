@@ -24,6 +24,7 @@ use crate::error::Error;
 use crate::exported_window::{ExportedType, ExportedWindow};
 use crate::input::{KeyEvent, KeyState, RemoteKey};
 use crate::output::{OutputInfo, OutputMode};
+use crate::pointer::{PointerEvent, PointerState};
 use crate::protocols::text::text_model_factory::TextModelFactory;
 use crate::protocols::webos_foreign::wl_webos_exported::{self, WlWebosExported};
 use crate::protocols::webos_foreign::wl_webos_foreign::WlWebosForeign;
@@ -52,6 +53,7 @@ pub(crate) struct State {
     keyboards: Vec<(WlKeyboard, u32)>,
     keys: Vec<KeyEvent>,
     pub(crate) text_events: Vec<TextEvent>,
+    pub(crate) pointer: PointerState,
     frames_done: u32,
 }
 
@@ -107,6 +109,7 @@ impl State {
     fn remove_seat(&mut self, name: u32) {
         self.seats.retain(|(_, seat_name)| *seat_name != name);
         self.drop_keyboard(name);
+        self.pointer.drop_pointer(name);
     }
 
     fn update_keyboard(
@@ -239,7 +242,9 @@ impl Dispatch<WlSeat, u32> for State {
                 WEnum::Unknown(raw) => wl_seat::Capability::from_bits_truncate(raw),
             };
             let has_keyboard = capabilities.contains(wl_seat::Capability::Keyboard);
+            let has_pointer = capabilities.contains(wl_seat::Capability::Pointer);
             state.update_keyboard(proxy, *data, has_keyboard, qh);
+            state.pointer.update_pointer(proxy, *data, has_pointer, qh);
         }
     }
 }
@@ -742,6 +747,65 @@ impl Connection {
     /// [`Self::next_event`], [`Self::blocking_dispatch`], [`Self::roundtrip`]).
     pub fn take_text_events(&mut self) -> Vec<TextEvent> {
         std::mem::take(&mut self.state.text_events)
+    }
+
+    /// Whether a seat with the pointer capability has delivered a `wl_pointer`.
+    pub fn has_pointer(&self) -> bool {
+        self.state.pointer.has_pointer()
+    }
+
+    /// Take the pointer events received since the last call, in arrival order.
+    ///
+    /// Events are queued by the dispatch calls ([`Self::dispatch_pending`],
+    /// [`Self::poll_event`], [`Self::next_event`], [`Self::blocking_dispatch`],
+    /// [`Self::roundtrip`]).
+    pub fn take_pointer_events(&mut self) -> Vec<PointerEvent> {
+        self.state.pointer.take_events()
+    }
+
+    /// Show or hide the cursor through `wl_webos_input_manager`.
+    ///
+    /// Binds `wl_webos_input_manager` on first use. Returns
+    /// [`Error::MissingGlobal`] when the compositor does not advertise it.
+    pub fn set_cursor_visibility(&mut self, visible: bool) -> Result<(), Error> {
+        self.state
+            .pointer
+            .set_cursor_visibility(&self.globals, &self.qh, visible)
+    }
+
+    /// Set the Magic Remote standby timer through `wl_starfish_pointer`.
+    ///
+    /// Binds `wl_starfish_pointer` on first use. Returns
+    /// [`Error::MissingGlobal`] when the compositor does not advertise it.
+    pub fn set_mrcu_standby_timer(&mut self, seconds: u32) -> Result<(), Error> {
+        self.state
+            .pointer
+            .set_mrcu_standby_timer(&self.globals, &self.qh, seconds)
+    }
+
+    /// Ask `wl_starfish_pointer` for the current Magic Remote standby timer.
+    ///
+    /// The answer arrives as an event; collect it with
+    /// [`Self::take_mrcu_timer_values`] after a dispatch call.
+    pub fn request_mrcu_standby_timer(&mut self) -> Result<(), Error> {
+        self.state
+            .pointer
+            .request_mrcu_standby_timer(&self.globals, &self.qh)
+    }
+
+    /// Move the Magic Remote cursor to `(x, y)` through `wl_starfish_pointer`.
+    ///
+    /// Binds `wl_starfish_pointer` on first use. Returns
+    /// [`Error::MissingGlobal`] when the compositor does not advertise it.
+    pub fn set_cursor_position(&mut self, x: u32, y: u32) -> Result<(), Error> {
+        self.state
+            .pointer
+            .set_cursor_position(&self.globals, &self.qh, x, y)
+    }
+
+    /// Take the standby timer values reported since the last call.
+    pub fn take_mrcu_timer_values(&mut self) -> Vec<u32> {
+        self.state.pointer.take_timer_values()
     }
 }
 
