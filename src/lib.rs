@@ -1,9 +1,40 @@
 //! Native LG webOS Wayland client library.
 //!
-//! See the repository README and `docs/ARCHITECTURE.md` for scope and the
-//! webOS-specific compositor requirements.
+//! Connect to the compositor, create a `wl_webos_shell_surface` window, and
+//! render into it with EGL/GLES (or any other Wayland-capable renderer).
+//!
+//! ```
+//! use webos_wayland::WindowOptions;
+//!
+//! let options = WindowOptions::new("com.example.app").title("Example");
+//! assert_eq!(options.app_id(), "com.example.app");
+//! ```
+//!
+//! On a TV, read the app id from `APPID`:
+//!
+//! ```
+//! use webos_wayland::WindowOptions;
+//!
+//! let options = WindowOptions::new("com.example.app").fullscreen(true);
+//! assert!(options.app_id().starts_with("com.example."));
+//! ```
 
 #![warn(missing_docs)]
 #![forbid(unsafe_op_in_unsafe_fn)]
 
+mod connection;
+mod error;
 pub mod protocols;
+mod window;
+
+#[cfg(feature = "gl")]
+pub mod gl;
+
+pub use connection::Connection;
+pub use error::Error;
+#[cfg(feature = "gl")]
+pub use gl::GlContext;
+pub use window::{
+    Rect, Window, WindowEvent, WindowOptions, WindowState, STATE_FULLSCREEN, STATE_MAXIMIZED,
+    STATE_MINIMIZED,
+};

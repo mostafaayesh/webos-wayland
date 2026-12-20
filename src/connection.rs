@@ -1,0 +1,333 @@
+//! Wayland connection: registry discovery and the webOS event loop.
+
+use std::collections::VecDeque;
+use std::io::ErrorKind;
+
+use wayland_client::backend::WaylandError;
+use wayland_client::globals::{registry_queue_init, Global, GlobalList, GlobalListContents};
+use wayland_client::protocol::wl_compositor::WlCompositor;
+use wayland_client::protocol::wl_registry::{self, WlRegistry};
+use wayland_client::protocol::wl_shell::WlShell;
+use wayland_client::protocol::wl_shell_surface::{self, FullscreenMethod, WlShellSurface};
+use wayland_client::protocol::wl_surface::{self, WlSurface};
+use wayland_client::{Connection as WaylandConnection, Dispatch, EventQueue, Proxy, QueueHandle};
+
+use crate::error::Error;
+use crate::protocols::webos_shell::wl_webos_shell::WlWebosShell;
+use crate::protocols::webos_shell::wl_webos_shell_surface::{self, WlWebosShellSurface};
+use crate::window::{
+    decode_exposed_rectangles, Window, WindowEvent, WindowOptions, WindowState, STATE_FULLSCREEN,
+};
+
+struct Bindings {
+    compositor: WlCompositor,
+    shell: WlShell,
+    webos_shell: WlWebosShell,
+}
+
+#[derive(Default)]
+struct State {
+    bindings: Option<Bindings>,
+    events: VecDeque<WindowEvent>,
+}
+
+impl Dispatch<WlRegistry, GlobalListContents> for State {
+    fn event(
+        _state: &mut Self,
+        _proxy: &WlRegistry,
+        _event: wl_registry::Event,
+        _data: &GlobalListContents,
+        _conn: &WaylandConnection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlCompositor, ()> for State {
+    fn event(
+        _state: &mut Self,
+        _proxy: &WlCompositor,
+        _event: <WlCompositor as Proxy>::Event,
+        _data: &(),
+        _conn: &WaylandConnection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlSurface, ()> for State {
+    fn event(
+        _state: &mut Self,
+        _proxy: &WlSurface,
+        _event: wl_surface::Event,
+        _data: &(),
+        _conn: &WaylandConnection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlShell, ()> for State {
+    fn event(
+        _state: &mut Self,
+        _proxy: &WlShell,
+        _event: <WlShell as Proxy>::Event,
+        _data: &(),
+        _conn: &WaylandConnection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlShellSurface, ()> for State {
+    fn event(
+        _state: &mut Self,
+        proxy: &WlShellSurface,
+        event: wl_shell_surface::Event,
+        _data: &(),
+        _conn: &WaylandConnection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        if let wl_shell_surface::Event::Ping { serial } = event {
+            proxy.pong(serial);
+        }
+    }
+}
+
+impl Dispatch<WlWebosShell, ()> for State {
+    fn event(
+        _state: &mut Self,
+        _proxy: &WlWebosShell,
+        _event: <WlWebosShell as Proxy>::Event,
+        _data: &(),
+        _conn: &WaylandConnection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlWebosShellSurface, ()> for State {
+    fn event(
+        state: &mut Self,
+        _proxy: &WlWebosShellSurface,
+        event: wl_webos_shell_surface::Event,
+        _data: &(),
+        _conn: &WaylandConnection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        let mapped = match event {
+            wl_webos_shell_surface::Event::StateChanged { state } => {
+                WindowEvent::StateChanged(WindowState::from_raw(state))
+            }
+            wl_webos_shell_surface::Event::PositionChanged { x, y } => {
+                WindowEvent::PositionChanged { x, y }
+            }
+            wl_webos_shell_surface::Event::Close => WindowEvent::Close,
+            wl_webos_shell_surface::Event::Exposed { rectangles } => {
+                WindowEvent::Exposed(decode_exposed_rectangles(&rectangles))
+            }
+            wl_webos_shell_surface::Event::StateAboutToChange { state } => {
+                WindowEvent::StateAboutToChange(WindowState::from_raw(state))
+            }
+        };
+        state.events.push_back(mapped);
+    }
+}
+
+/// A connection to the webOS Wayland compositor.
+///
+/// The connection owns the default event queue. Call [`Connection::next_event`]
+/// or [`Connection::dispatch_pending`] to receive window events.
+pub struct Connection {
+    conn: WaylandConnection,
+    globals: GlobalList,
+    event_queue: EventQueue<State>,
+    qh: QueueHandle<State>,
+    state: State,
+}
+
+impl Connection {
+    /// Connect to the compositor named by `WAYLAND_DISPLAY` and fetch globals.
+    pub fn connect() -> Result<Self, Error> {
+        let conn = WaylandConnection::connect_to_env()?;
+        let (globals, event_queue) = registry_queue_init::<State>(&conn)?;
+        let qh = event_queue.handle();
+        Ok(Self {
+            conn,
+            globals,
+            event_queue,
+            qh,
+            state: State::default(),
+        })
+    }
+
+    /// A copy of the compositor's advertised globals.
+    pub fn globals(&self) -> Vec<Global> {
+        self.globals.contents().clone_list()
+    }
+
+    /// Whether the compositor advertises a global with `interface`.
+    pub fn has_global(&self, interface: &str) -> bool {
+        self.globals
+            .contents()
+            .with_list(|list| list.iter().any(|g| g.interface == interface))
+    }
+
+    /// Create a mapped webOS shell window.
+    ///
+    /// Required globals: `wl_compositor`, `wl_shell` and `wl_webos_shell`. The
+    /// returned window has its app id and properties applied; the first
+    /// [`Self::dispatch_pending`] or [`Self::roundtrip`] flushes the requests.
+    pub fn create_window(&mut self, options: WindowOptions) -> Result<Window, Error> {
+        options.validate()?;
+
+        if self.state.bindings.is_none() {
+            if !self.has_global("wl_compositor") {
+                return Err(Error::MissingGlobal("wl_compositor"));
+            }
+            if !self.has_global("wl_shell") {
+                return Err(Error::MissingGlobal("wl_shell"));
+            }
+            if !self.has_global("wl_webos_shell") {
+                return Err(Error::MissingGlobal("wl_webos_shell"));
+            }
+            let bindings = Bindings {
+                compositor: self
+                    .globals
+                    .bind::<WlCompositor, State, ()>(&self.qh, 1..=1, ())
+                    .map_err(|source| Error::Bind {
+                        interface: "wl_compositor",
+                        source,
+                    })?,
+                shell: self
+                    .globals
+                    .bind::<WlShell, State, ()>(&self.qh, 1..=1, ())
+                    .map_err(|source| Error::Bind {
+                        interface: "wl_shell",
+                        source,
+                    })?,
+                webos_shell: self
+                    .globals
+                    .bind::<WlWebosShell, State, ()>(&self.qh, 1..=1, ())
+                    .map_err(|source| Error::Bind {
+                        interface: "wl_webos_shell",
+                        source,
+                    })?,
+            };
+            self.state.bindings = Some(bindings);
+        }
+
+        let bindings = self
+            .state
+            .bindings
+            .as_ref()
+            .expect("bindings initialized above");
+        let surface = bindings.compositor.create_surface(&self.qh, ());
+        let shell_surface = bindings.shell.get_shell_surface(&surface, &self.qh, ());
+        let webos_shell_surface = bindings
+            .webos_shell
+            .get_shell_surface(&surface, &self.qh, ());
+
+        shell_surface.set_class(options.app_id.clone());
+        shell_surface.set_toplevel();
+        if options.fullscreen {
+            shell_surface.set_fullscreen(
+                FullscreenMethod::try_from(0u32).expect("0 is the default fullscreen method"),
+                0,
+                None,
+            );
+            webos_shell_surface.set_state(STATE_FULLSCREEN);
+        }
+        for (name, value) in options.properties_to_send() {
+            webos_shell_surface.set_property(name.to_string(), value.to_string());
+        }
+
+        Ok(Window::new(
+            surface,
+            shell_surface,
+            webos_shell_surface,
+            options.fullscreen,
+        ))
+    }
+
+    /// Clone the underlying Wayland connection (used by the EGL module).
+    #[cfg(feature = "gl")]
+    pub(crate) fn backend_connection(&self) -> WaylandConnection {
+        self.conn.clone()
+    }
+
+    /// Flush buffered requests without waiting for a reply.
+    pub fn flush(&self) -> Result<(), Error> {
+        self.conn.flush().map_err(Error::Wayland)
+    }
+
+    /// Block until the compositor has processed all requests sent so far.
+    pub fn roundtrip(&mut self) -> Result<usize, Error> {
+        self.event_queue
+            .roundtrip(&mut self.state)
+            .map_err(Error::Dispatch)
+    }
+
+    /// Read any available Wayland events without blocking, then dispatch them.
+    ///
+    /// Returns the number of queued callbacks dispatched (zero if none).
+    pub fn dispatch_pending(&mut self) -> Result<usize, Error> {
+        self.conn.flush().map_err(Error::Wayland)?;
+        if let Some(guard) = self.conn.prepare_read() {
+            match guard.read() {
+                Ok(_) => {}
+                Err(WaylandError::Io(err)) if err.kind() == ErrorKind::WouldBlock => {}
+                Err(err) => return Err(Error::Wayland(err)),
+            }
+        }
+        self.event_queue
+            .dispatch_pending(&mut self.state)
+            .map_err(Error::Dispatch)
+    }
+
+    /// Return the next pending window event, if any, without blocking.
+    pub fn poll_event(&mut self) -> Result<Option<WindowEvent>, Error> {
+        self.dispatch_pending()?;
+        Ok(self.state.events.pop_front())
+    }
+
+    /// Block until the next window event arrives.
+    pub fn next_event(&mut self) -> Result<WindowEvent, Error> {
+        loop {
+            if let Some(event) = self.state.events.pop_front() {
+                return Ok(event);
+            }
+            self.event_queue
+                .blocking_dispatch(&mut self.state)
+                .map_err(Error::Dispatch)?;
+        }
+    }
+}
+
+impl std::fmt::Debug for Connection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Connection").finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connect_to_env_only_runs_when_a_compositor_is_configured() {
+        if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+            return;
+        }
+        let connection = match Connection::connect() {
+            Ok(connection) => connection,
+            // WSLg/CI environments can have WAYLAND_DISPLAY set but no live socket.
+            Err(_) => return,
+        };
+        assert!(connection.has_global("wl_compositor"));
+        assert!(connection
+            .globals()
+            .iter()
+            .any(|global| global.interface == "wl_compositor"));
+    }
+}

@@ -21,19 +21,24 @@ The crate is app-agnostic; the first consumer is
 ## Status
 
 Milestone M0–M1 (crate scaffolding, vendored protocol bindings, Wayland
-connection, webOS shell window, EGL/GLES context). Input, OSK and exported
+connection, webOS shell window, EGL/GLES context). The `clear` example covers
+M1; its on-TV pixel probe is the remaining verification. Input, OSK and exported
 windows are planned follow-ups.
 
 ## Usage
 
 ```rust,no_run
-use webos_wayland::{Connection, WindowOptions};
+use webos_wayland::{Connection, GlContext, WindowOptions};
 
 fn main() -> Result<(), webos_wayland::Error> {
     let mut conn = Connection::connect()?;
     let window = conn.create_window(WindowOptions::from_env()?)?;
-    // `connection` now samples Wayland events through `poll`/`dispatch`.
-    let _ = window;
+    conn.roundtrip()?;
+    // EGL + GLES2 context (requires the default `gl` feature).
+    let gl = GlContext::new(&conn, &window, 1920, 1080)?;
+    gl.swap_buffers()?;
+    // Poll Wayland events without blocking, or block on `next_event()`.
+    let _ = conn.poll_event()?;
     Ok(())
 }
 ```
@@ -61,7 +66,7 @@ APPID=com.example.clear ./clear
 Protocol XMLs are vendored unmodified under `protocols/` from
 [SDL-webOS](https://github.com/webosbrew/SDL-webOS) — see
 [`docs/PROVENANCE.md`](docs/PROVENANCE.md) for commit and license details.
-Generated bindings live in `webos_wayland::protocol`.
+Generated bindings live in `webos_wayland::protocols`.
 
 ## Design
 

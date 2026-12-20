@@ -17,10 +17,11 @@ path = "src/lib.rs"
 [features]
 default = ["gl"]
 # EGL + GLES context creation over a wl_egl_window (dlopen, no link-time EGL dependency).
-gl = []
+gl = ["dep:libc"]
 
 [dependencies]
 bitflags = "2"
+libc = { version = "0.2", optional = true }
 wayland-backend = "0.3.17"
 wayland-client = { version = "0.31.15", default-features = false, features = ["system", "dlopen"] }
 wayland-scanner = "0.31.11"

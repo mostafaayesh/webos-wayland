@@ -33,7 +33,7 @@ rendering, focus and widgets to callers.
 
 | Module | Status | Responsibility |
 | --- | --- | --- |
-| `protocol` | implemented | Generated client bindings for vendored webOS XML protocols |
+| `protocols` | implemented | Generated client bindings for vendored webOS XML protocols |
 | `connection` | implemented | Connect to `WAYLAND_DISPLAY`, discover globals, event queue |
 | `window` | implemented | Create webOS shell surface, properties, state, shell events |
 | `gl` | implemented (`gl` feature) | EGL display/config/context and `wl_egl_window`, GL proc lookup |
@@ -53,6 +53,30 @@ rendering, focus and widgets to callers.
 - **M4** Exported window id for Starfish playback.
 - **M5** OSK + pointer.
 - **M6** Lifecycle parity and hardening.
+
+## Event model
+
+- `Connection::dispatch_pending` flushes outgoing requests, reads available
+  socket data non-blocking and dispatches queued callbacks. It is the engine
+  behind `poll_event`, which returns the next `WindowEvent` without blocking.
+- `Connection::next_event` blocks until a `WindowEvent` arrives.
+- `Connection::roundtrip` blocks until the compositor has processed all requests
+  sent so far; call it once after `create_window` so appId/fullscreen properties
+  are live before the first EGL swap.
+- `wl_webos_shell_surface` events are translated into `WindowEvent`
+  (`StateChanged`, `StateAboutToChange`, `PositionChanged`, `Exposed`,
+  `Close`). `wl_shell_surface::ping` is answered with `pong` immediately.
+
+## EGL/GLES window context
+
+`GlContext::new(&conn, &window, width, height)` opens `libEGL.so.1` and
+`libwayland-egl.so.1` with `dlopen`, initializes the Wayland EGL display,
+selects an ES2-capable RGBA8 window config, creates a `wl_egl_window`, an
+`EGLWindowSurface` and a GLES2 context, and makes the context current. Drop
+destroys the surface/context/`wl_egl_window`; the `Window` must outlive the
+borrowing `GlContext`. GL entry points are resolved through the context's
+`proc_address` (`eglGetProcAddress`), which keeps GLES headers and link-time
+imports out of the crate.
 
 ## Dependencies
 
